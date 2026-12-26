@@ -449,6 +449,10 @@
       <button class="ttp-tool" data-act="selectall" title="全选" style="left:183px;background-position:-160px 0"></button>
       <button class="ttp-tool" data-act="save" title="保存播放列表" style="left:219px;background-position:-192px 0"></button>
     </div>
+    <div class="ttp-ctxmenu" id="pl-add-menu">
+      <button data-add="file">文件(F)...</button>
+      <button data-add="url">URL(U)...</button>
+    </div>
     <div class="ttp-ctxmenu" id="pl-menu">
       <button data-pl="remove">删除选中的文件(D)<span>Del</span></button>
       <button data-pl="dup">删除重复的文件(R)</button>
@@ -547,7 +551,7 @@
 
 <div class="ttp-toast" id="ttp-toast"></div>
 <div class="ttp-menu" id="ttp-menu"></div>
-<input type="file" id="file-input" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac,.opus,.wma,.lrc" multiple hidden>
+<input type="file" id="file-input" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.oga,.opus,.webm,.wma,.aiff,.aif,.mka,.lrc" multiple hidden>
 
 <script>
 (function () {
@@ -815,6 +819,8 @@
       savePlaylist();
     } else if (d.cmd === 'add') {
       addFiles(d.files || []);
+    } else if (d.cmd === 'add-url') {
+      addUrl(d.url);
     } else if (d.cmd === 'eq') {
       var s = d.eq || {};
       eq.on = !!s.on;
@@ -1751,12 +1757,28 @@
   function clearSelection() { selected = {}; }
   function openFilePicker() { $('#file-input').click(); }
 
+  /* URL 导入：把网络音频地址加进播放列表 */
+  function addUrl(raw) {
+    var u = (raw || '').trim();
+    if (!/^https?:\/\//i.test(u)) { toast('请输入 http/https 开头的音频地址'); return; }
+    var name = decodeURIComponent((u.split('?')[0].split('#')[0].split('/').pop() || u));
+    var base = name.replace(/\.[^.]+$/, '');
+    var artist = '', title = base;
+    var m = base.match(/^(.+?)\s*[-–—]\s*(.+)$/);
+    if (m) { artist = m[1].trim(); title = m[2].trim(); }
+    var t = { name: '', artist: artist, title: title, url: u, local: false, duration: null, fixed: false };
+    tracks.push(t);
+    fetchDuration(t);
+    renderList();
+    toast('已添加网络歌曲: ' + title);
+  }
+
   function addFiles(fileList) {
     var list = Array.prototype.slice.call(fileList || []);
     if (REMOTE) { post('cmd', { cmd: 'add', files: list }); return; }
     var files = list.filter(function (f) {
       if (/\.lrc$/i.test(f.name)) return true;
-      return (f.type && f.type.indexOf('audio') === 0) || /\.(mp3|wav|flac|m4a|ogg|aac|opus|wma)$/i.test(f.name);
+      return (f.type && f.type.indexOf('audio') === 0) || /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|webm|wma|aiff|aif|mka)$/i.test(f.name);
     });
     if (!files.length) { toast('没有可播放的音频文件'); return; }
     /* 同名 .lrc 歌词文件跟随一起导入 */
@@ -1981,9 +2003,9 @@
   }
 
   $$('.ttp-tool').forEach(function (btn) {
-    btn.addEventListener('click', function () {
+    btn.addEventListener('click', function (ev) {
       var act = btn.dataset.act;
-      if (act === 'add') openFilePicker();
+      if (act === 'add') { ev.stopPropagation(); openAddMenuAt(btn.getBoundingClientRect()); }
       else if (act === 'remove') { if (REMOTE) remoteSelectionCmd('remove', '请先选择要删除的歌曲'); else removeSelected(); }
       else if (act === 'lists') openListMenuAt(btn.getBoundingClientRect());
       else if (act === 'sort') openSortMenuAt(btn.getBoundingClientRect());
@@ -2005,6 +2027,31 @@
     }
   });
   $('#file-input').addEventListener('change', function () { addFiles(this.files); this.value = ''; });
+
+  /* 播放列表添加菜单：文件 / URL */
+  var addMenu = $('#pl-add-menu');
+  function openAddMenuAt(rect) {
+    var pr = $('#p-playlist').getBoundingClientRect();
+    addMenu.style.left = Math.max(0, Math.min(rect.left - pr.left, 270 - 110)) + 'px';
+    addMenu.style.top = Math.max(0, Math.min(rect.bottom - pr.top + 2, 168 - 56)) + 'px';
+    addMenu.classList.add('is-open');
+  }
+  addMenu.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-add]');
+    if (!b) return;
+    addMenu.classList.remove('is-open');
+    if (b.dataset.add === 'file') openFilePicker();
+    else {
+      var u = window.prompt('输入网络音频地址（http/https）：', '');
+      if (u) {
+        if (REMOTE) post('cmd', { cmd: 'add-url', url: u });
+        else addUrl(u);
+      }
+    }
+  });
+  document.addEventListener('click', function (ev) {
+    if (!addMenu.contains(ev.target)) addMenu.classList.remove('is-open');
+  });
 
   /* 播放列表删除菜单 */
   function doPlaylistAction(act) {
@@ -2297,5 +2344,5 @@
   if (!REMOTE) tracks.forEach(fetchDuration);
 })();
 </script>
-</body> 
+</body>
 </html>
